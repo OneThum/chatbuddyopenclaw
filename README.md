@@ -35,7 +35,7 @@ The installer automatically:
 ### 2. Pair your iPhone
 
 ```bash
-openclaw chatbuddy pair
+openclaw chatbuddy-pair
 ```
 
 A QR code appears in your terminal. Scan it with your iPhone camera or the ChatBuddy app. Pairing completes in seconds.
@@ -48,14 +48,14 @@ Open ChatBuddy, select your server from the model picker, and chat. Messages are
 
 | Command | Description |
 |---|---|
-| `openclaw chatbuddy pair` | Generate a QR code to connect your iPhone |
-| `openclaw chatbuddy pair --web-only` | Serve the pairing page on localhost only |
-| `openclaw chatbuddy status` | Show relay connection status and server info |
-| `openclaw chatbuddy devices` | List paired ChatBuddy devices |
-| `openclaw chatbuddy revoke <name>` | Revoke a specific device's access |
-| `openclaw chatbuddy revoke --all` | Revoke all paired devices |
-| `openclaw chatbuddy relay reconnect` | Force-reconnect to the relay |
-| `openclaw chatbuddy config` | View or edit plugin configuration |
+| `openclaw chatbuddy-pair` | Generate a QR code to connect your iPhone |
+| `openclaw chatbuddy-pair --web-only` | Serve the pairing page on localhost only |
+| `openclaw chatbuddy-status` | Show relay connection status and server info |
+| `openclaw chatbuddy-devices` | List paired ChatBuddy devices |
+| `openclaw chatbuddy-revoke <name>` | Revoke a specific device's access |
+| `openclaw chatbuddy-revoke --all` | Revoke all paired devices |
+| `openclaw chatbuddy-reconnect` | Force-reconnect to the relay |
+| `openclaw chatbuddy-config` | View or edit plugin configuration |
 
 ## Security
 
@@ -69,16 +69,16 @@ Open ChatBuddy, select your server from the model picker, and chat. Messages are
 
 **"Not connected to relay"**
 - Check your server has internet access
-- Run `openclaw chatbuddy relay reconnect`
-- Check `openclaw chatbuddy status` for details
+- Run `openclaw chatbuddy-reconnect`
+- Check `openclaw chatbuddy-status` for details
 
 **"QR code expired"**
-- Run `openclaw chatbuddy pair` to generate a fresh one
+- Run `openclaw chatbuddy-pair` to generate a fresh one
 
 **"Server offline" in ChatBuddy app**
 - Verify OpenClaw is running on your server
-- Check `openclaw chatbuddy status` — relay should show "Connected"
-- If relay shows "Disconnected", check internet and run `openclaw chatbuddy relay reconnect`
+- Check `openclaw chatbuddy-status` — relay should show "Connected"
+- If relay shows "Disconnected", check internet and run `openclaw chatbuddy-reconnect`
 
 ## How the Relay Works
 
