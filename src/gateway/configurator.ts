@@ -24,6 +24,9 @@ export interface OpenClawConfig {
       token?: string;
     };
   };
+  plugins?: {
+    entries?: Record<string, unknown>;
+  };
   [key: string]: unknown;
 }
 
@@ -119,6 +122,13 @@ export class GatewayConfigurator {
   private writeConfig(config: OpenClawConfig): void {
     const dir = path.dirname(this.configPath);
     fs.mkdirSync(dir, { recursive: true });
+    
+    // We explicitly do NOT touch plugins.entries to avoid bricking OpenClaw config
+    // if the plugin is deleted from disk without being cleanly uninstalled.
+    if (config.plugins?.entries) {
+      delete config.plugins.entries['openclaw-plugin-chatbuddy'];
+    }
+    
     fs.writeFileSync(this.configPath, JSON.stringify(config, null, 2), 'utf-8');
   }
 }
