@@ -1,0 +1,14 @@
+{
+  "id": "openclaw-plugin-chatbuddy",
+  "name": "ChatBuddy",
+  "description": "Connect ChatBuddy iOS to your OpenClaw gateway — no VPN or port forwarding needed.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "relayUrl": { "type": "string" },
+      "deviceId": { "type": "string" },
+      "pairingToken": { "type": "string" }
+    }
+  }
+}

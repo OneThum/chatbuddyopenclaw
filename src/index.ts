@@ -21,6 +21,7 @@ import { devicesCommand } from './cli/devices';
 import { revokeCommand } from './cli/revoke';
 import { configCommand } from './cli/config';
 import { renderPairingPage, handlePairingRefresh } from './routes/pairing-page';
+import { postInstall } from './lifecycle/install';
 
 const PLUGIN_VERSION = '1.0.0';
 
@@ -44,11 +45,21 @@ function defaultDataDir(): string {
   return path.join(os.homedir(), '.openclaw', 'plugins', 'chatbuddy');
 }
 
+let _ctx: PluginContext | null = null;
+let _cleanupInterval: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Export default function so OpenClaw can load the module correctly.
+ */
+export default async function register(openclawApi?: OpenClawPluginAPI): Promise<PluginHandle> {
+  return activate(openclawApi);
+}
+
 /**
  * Initialize and start the ChatBuddy plugin.
  *
  * Called by OpenClaw's plugin loader when the gateway starts.
- * Returns an object with cleanup/shutdown methods.
+ * Must not throw during initialization so CLI commands can be registered.
  */
 export async function activate(openclawApi?: OpenClawPluginAPI): Promise<PluginHandle> {
   const dataDir = openclawApi?.getPluginDataDir?.() || defaultDataDir();
@@ -56,26 +67,88 @@ export async function activate(openclawApi?: OpenClawPluginAPI): Promise<PluginH
     openclawApi?.getConfigPath?.() ||
     path.join(os.homedir(), '.openclaw', 'openclaw.json');
 
-  // Load stored configuration
+  // ALWAYS register CLI commands so they work even if unconfigured
+  if (openclawApi?.registerCommand) {
+    openclawApi.registerCommand('chatbuddy pair', async (args) => {
+      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+      await pairCommand(ctx, { webOnly: args.includes('--web-only') });
+    });
+    openclawApi.registerCommand('chatbuddy status', async () => {
+      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+      await statusCommand(ctx);
+    });
+    openclawApi.registerCommand('chatbuddy devices', async () => {
+      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+      devicesCommand(ctx);
+    });
+    openclawApi.registerCommand('chatbuddy revoke', async (args) => {
+      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+      const all = args.includes('--all');
+      const deviceName = all ? undefined : args.filter((a) => !a.startsWith('--'))[0];
+      revokeCommand(ctx, { all, deviceName });
+    });
+    openclawApi.registerCommand('chatbuddy config', async (args) => {
+      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+      await configCommand(ctx, {
+        regenerateSecret: args.includes('--regenerate-secret'),
+        setServerName: getArgValue(args, '--server-name'),
+      });
+    });
+    openclawApi.registerCommand('chatbuddy relay reconnect', async () => {
+      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+      ctx.connector.disconnect('manual_reconnect');
+      ctx.connector.connect();
+      console.log('Relay reconnection initiated.');
+    });
+  }
+
+  // Attempt background startup but don't crash the CLI if it fails (e.g. unconfigured)
+  try {
+    _ctx = await initContext(dataDir, openclawConfigPath, openclawApi);
+    startContext(_ctx, openclawApi);
+  } catch (err) {
+    if (openclawApi?.log) {
+      openclawApi.log('info', `ChatBuddy plugin not yet configured. Run 'openclaw chatbuddy pair' to set up.`);
+    }
+  }
+
+  return {
+    context: _ctx as PluginContext,
+    shutdown: () => {
+      if (_cleanupInterval) clearInterval(_cleanupInterval);
+      if (_ctx) {
+        _ctx.connector.disconnect('shutdown');
+        _ctx.store.close();
+      }
+      if (openclawApi?.log) {
+         openclawApi.log('info', 'ChatBuddy plugin shut down');
+      }
+    },
+  };
+}
+
+/**
+ * Initializes the context, throws if missing config.
+ */
+async function initContext(
+  dataDir: string,
+  openclawConfigPath: string,
+  openclawApi?: OpenClawPluginAPI
+): Promise<PluginContext> {
   const pluginConfig = readPluginConfig(dataDir);
   if (!pluginConfig) {
-    throw new Error(
-      "ChatBuddy plugin not configured. Run 'openclaw plugin install chatbuddy' first.",
-    );
+    throw new Error('Plugin not configured');
   }
 
   const credentials = readRelayCredentials(dataDir);
   if (!credentials) {
-    throw new Error(
-      'Relay credentials not found. The plugin may need to be reinstalled.',
-    );
+    throw new Error('Relay credentials not found');
   }
 
-  // Set up gateway client
   const configurator = new GatewayConfigurator(openclawConfigPath);
   const authToken = configurator.getAuthToken();
   if (!authToken) {
-    throw new Error('Gateway auth token not found. Check OpenClaw configuration.');
+    throw new Error('Gateway auth token not found');
   }
 
   const gateway = new GatewayClient({
@@ -83,23 +156,16 @@ export async function activate(openclawApi?: OpenClawPluginAPI): Promise<PluginH
     authToken,
   });
 
-  // Set up local store
   const store = new DeviceStore(dataDir);
-
-  // Set up relay connector
   const connector = new RelayConnector(credentials);
-
-  // Discover agents from OpenClaw (or use defaults)
   const agents = await discoverAgents(openclawApi);
 
-  // Set up message handler
   const handler = new RelayHandler(connector, gateway, store, {
     serverName: pluginConfig.serverName,
     agents,
   });
 
-  // Build plugin context
-  const ctx: PluginContext = {
+  return {
     connector,
     handler,
     gateway,
@@ -110,55 +176,63 @@ export async function activate(openclawApi?: OpenClawPluginAPI): Promise<PluginH
     gatewayPort: pluginConfig.gatewayPort,
     pluginVersion: PLUGIN_VERSION,
   };
+}
 
+/**
+ * Ensures the context is loaded, running first-time setup if needed.
+ */
+async function ensureContext(
+  dataDir: string,
+  openclawConfigPath: string,
+  openclawApi?: OpenClawPluginAPI
+): Promise<PluginContext> {
+  if (_ctx) return _ctx;
+
+  try {
+    _ctx = await initContext(dataDir, openclawConfigPath, openclawApi);
+    startContext(_ctx, openclawApi);
+    return _ctx;
+  } catch (err) {
+    console.log('\n--- ChatBuddy First Time Setup ---');
+    console.log('Configuring your OpenClaw gateway and connecting to relay...\n');
+    
+    const result = await postInstall({ openclawConfigPath, dataDir, pluginVersion: PLUGIN_VERSION });
+    if (!result.success && result.errors.length > 0) {
+      console.error(result.errors.join('\n'));
+    } else {
+      console.log(result.messages.join('\n'));
+    }
+    
+    // Try loading again
+    _ctx = await initContext(dataDir, openclawConfigPath, openclawApi);
+    startContext(_ctx, openclawApi);
+    return _ctx;
+  }
+}
+
+/**
+ * Starts the relay connection and background tasks for a loaded context.
+ */
+function startContext(ctx: PluginContext, openclawApi?: OpenClawPluginAPI) {
   // Wire up connector logging
-  connector.on('connected', (sessionId: string, version: string) => {
-    log('info', `Relay connected (session: ${sessionId}, protocol: v${version})`);
+  ctx.connector.on('connected', (sessionId: string, version: string) => {
+    log(openclawApi, 'info', `Relay connected (session: ${sessionId}, protocol: v${version})`);
   });
-  connector.on('disconnected', (reason: string) => {
-    log('warn', `Relay disconnected: ${reason}`);
+  ctx.connector.on('disconnected', (reason: string) => {
+    log(openclawApi, 'warn', `Relay disconnected: ${reason}`);
   });
-  connector.on('reconnecting', (delay: number, attempt: number) => {
-    log('info', `Relay reconnecting in ${delay}ms (attempt ${attempt})`);
+  ctx.connector.on('reconnecting', (delay: number, attempt: number) => {
+    log(openclawApi, 'info', `Relay reconnecting in ${delay}ms (attempt ${attempt})`);
   });
-  connector.on('auth_failed', (reason: string) => {
-    log('error', `Relay authentication failed: ${reason}`);
+  ctx.connector.on('auth_failed', (reason: string) => {
+    log(openclawApi, 'error', `Relay authentication failed: ${reason}`);
   });
-  connector.on('error', (err: Error) => {
-    log('error', `Relay error: ${err.message}`);
+  ctx.connector.on('error', (err: Error) => {
+    log(openclawApi, 'error', `Relay error: ${err.message}`);
   });
 
   // Start relay connection
-  connector.connect();
-
-  // Register CLI commands with OpenClaw
-  if (openclawApi?.registerCommand) {
-    openclawApi.registerCommand('chatbuddy pair', async (args) => {
-      await pairCommand(ctx, { webOnly: args.includes('--web-only') });
-    });
-    openclawApi.registerCommand('chatbuddy status', async () => {
-      await statusCommand(ctx);
-    });
-    openclawApi.registerCommand('chatbuddy devices', () => {
-      devicesCommand(ctx);
-    });
-    openclawApi.registerCommand('chatbuddy revoke', (args) => {
-      const all = args.includes('--all');
-      const deviceName = all ? undefined : args.filter((a) => !a.startsWith('--'))[0];
-      revokeCommand(ctx, { all, deviceName });
-    });
-    openclawApi.registerCommand('chatbuddy config', async (args) => {
-      await configCommand(ctx, {
-        regenerateSecret: args.includes('--regenerate-secret'),
-        setServerName: getArgValue(args, '--server-name'),
-      });
-    });
-    openclawApi.registerCommand('chatbuddy relay reconnect', () => {
-      connector.disconnect('manual_reconnect');
-      connector.connect();
-      console.log('Relay reconnection initiated.');
-    });
-  }
+  ctx.connector.connect();
 
   // Register HTTP routes with OpenClaw
   if (openclawApi?.registerRoute) {
@@ -176,19 +250,11 @@ export async function activate(openclawApi?: OpenClawPluginAPI): Promise<PluginH
   }
 
   // Periodic cleanup of expired pairing tokens
-  const cleanupInterval = setInterval(() => {
-    store.cleanExpiredTokens();
-  }, 5 * 60 * 1000);
-
-  return {
-    context: ctx,
-    shutdown: () => {
-      clearInterval(cleanupInterval);
-      connector.disconnect('shutdown');
-      store.close();
-      log('info', 'ChatBuddy plugin shut down');
-    },
-  };
+  if (!_cleanupInterval) {
+    _cleanupInterval = setInterval(() => {
+      ctx.store.cleanExpiredTokens();
+    }, 5 * 60 * 1000);
+  }
 }
 
 export interface PluginHandle {
@@ -237,7 +303,12 @@ async function discoverAgents(api?: OpenClawPluginAPI): Promise<AgentInfo[]> {
   ];
 }
 
-function log(level: string, message: string): void {
+function log(api: OpenClawPluginAPI | undefined, level: string, message: string): void {
+  if (api?.log) {
+    api.log(level, message);
+    return;
+  }
+  
   const timestamp = new Date().toISOString();
   const prefix = `[chatbuddy][${level}]`;
   if (level === 'error') {
