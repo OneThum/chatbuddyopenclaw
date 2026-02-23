@@ -1,11 +1,11 @@
 /**
- * Local SQLite store for pairing tokens and paired devices.
+ * Local JSON store for pairing tokens and paired devices.
  *
- * Uses better-sqlite3 for synchronous, fast embedded storage.
- * Database file lives at ~/.openclaw/plugins/chatbuddy/chatbuddy.db
+ * Uses a pure JavaScript implementation to avoid native bindings,
+ * making installation fast and reliable across all environments.
+ * Database file lives at ~/.openclaw/plugins/chatbuddy/store.json
  */
 
-import Database from 'better-sqlite3';
 import * as path from 'path';
 import * as fs from 'fs';
 
@@ -26,41 +26,38 @@ export interface PairedDevice {
 }
 
 export class DeviceStore {
-  private db: Database.Database;
+  private dbPath: string;
+  private data: {
+    pairing_tokens: Record<string, PairingToken>;
+    paired_devices: Record<string, PairedDevice>;
+  };
 
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
-    const dbPath = path.join(dataDir, 'chatbuddy.db');
-    this.db = new Database(dbPath);
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('foreign_keys = ON');
-    this.migrate();
+    this.dbPath = path.join(dataDir, 'store.json');
+    this.data = { pairing_tokens: {}, paired_devices: {} };
+    this.load();
   }
 
-  private migrate(): void {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS pairing_tokens (
-        token TEXT PRIMARY KEY,
-        created_at TEXT NOT NULL,
-        expires_at TEXT NOT NULL,
-        used INTEGER NOT NULL DEFAULT 0,
-        used_by_device TEXT
-      );
+  private load(): void {
+    if (fs.existsSync(this.dbPath)) {
+      try {
+        const fileContent = fs.readFileSync(this.dbPath, 'utf8');
+        this.data = JSON.parse(fileContent);
+        
+        // Ensure structure exists in case of an old or empty file
+        if (!this.data.pairing_tokens) this.data.pairing_tokens = {};
+        if (!this.data.paired_devices) this.data.paired_devices = {};
+      } catch (err) {
+        console.error('Failed to parse store.json:', err);
+      }
+    }
+  }
 
-      CREATE TABLE IF NOT EXISTS paired_devices (
-        device_id TEXT PRIMARY KEY,
-        device_name TEXT NOT NULL,
-        paired_at TEXT NOT NULL,
-        last_seen TEXT NOT NULL,
-        revoked INTEGER NOT NULL DEFAULT 0
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_pairing_expires
-        ON pairing_tokens(expires_at);
-
-      CREATE INDEX IF NOT EXISTS idx_devices_revoked
-        ON paired_devices(revoked);
-    `);
+  private save(): void {
+    const tmpPath = this.dbPath + '.tmp';
+    fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
+    fs.renameSync(tmpPath, this.dbPath);
   }
 
   // --- Pairing tokens ---
@@ -76,186 +73,137 @@ export class DeviceStore {
       usedByDevice: null,
     };
 
-    this.db
-      .prepare(
-        `INSERT INTO pairing_tokens (token, created_at, expires_at, used, used_by_device)
-         VALUES (?, ?, ?, 0, NULL)`,
-      )
-      .run(record.token, record.createdAt, record.expiresAt);
+    this.data.pairing_tokens[token] = record;
+    this.save();
 
     return record;
   }
 
   getPairingToken(token: string): PairingToken | null {
-    const row = this.db
-      .prepare('SELECT * FROM pairing_tokens WHERE token = ?')
-      .get(token) as PairingTokenRow | undefined;
-
-    if (!row) return null;
-    return rowToPairingToken(row);
+    return this.data.pairing_tokens[token] || null;
   }
 
   markTokenUsed(token: string, deviceId: string): void {
-    this.db
-      .prepare(
-        'UPDATE pairing_tokens SET used = 1, used_by_device = ? WHERE token = ?',
-      )
-      .run(deviceId, token);
+    if (this.data.pairing_tokens[token]) {
+      this.data.pairing_tokens[token].used = true;
+      this.data.pairing_tokens[token].usedByDevice = deviceId;
+      this.save();
+    }
   }
 
   cleanExpiredTokens(): number {
-    const result = this.db
-      .prepare('DELETE FROM pairing_tokens WHERE expires_at < ?')
-      .run(new Date().toISOString());
-    return result.changes;
+    const now = new Date().toISOString();
+    let changes = 0;
+
+    for (const token of Object.keys(this.data.pairing_tokens)) {
+      if (this.data.pairing_tokens[token].expiresAt < now) {
+        delete this.data.pairing_tokens[token];
+        changes++;
+      }
+    }
+
+    if (changes > 0) {
+      this.save();
+    }
+    return changes;
   }
 
   invalidateAllTokens(): void {
-    this.db.prepare('DELETE FROM pairing_tokens').run();
+    this.data.pairing_tokens = {};
+    this.save();
   }
 
   // --- Paired devices ---
 
   addDevice(device: PairedDevice): void {
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO paired_devices (device_id, device_name, paired_at, last_seen, revoked)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(
-        device.deviceId,
-        device.deviceName,
-        device.pairedAt,
-        device.lastSeen,
-        device.revoked ? 1 : 0,
-      );
+    this.data.paired_devices[device.deviceId] = device;
+    this.save();
   }
 
   getDevice(deviceId: string): PairedDevice | null {
-    const row = this.db
-      .prepare('SELECT * FROM paired_devices WHERE device_id = ?')
-      .get(deviceId) as PairedDeviceRow | undefined;
-
-    if (!row) return null;
-    return rowToPairedDevice(row);
+    return this.data.paired_devices[deviceId] || null;
   }
 
   listDevices(): PairedDevice[] {
-    const rows = this.db
-      .prepare('SELECT * FROM paired_devices ORDER BY paired_at DESC')
-      .all() as PairedDeviceRow[];
-
-    return rows.map(rowToPairedDevice);
+    return Object.values(this.data.paired_devices).sort((a, b) => 
+      b.pairedAt.localeCompare(a.pairedAt)
+    );
   }
 
   listActiveDevices(): PairedDevice[] {
-    const rows = this.db
-      .prepare(
-        'SELECT * FROM paired_devices WHERE revoked = 0 ORDER BY last_seen DESC',
-      )
-      .all() as PairedDeviceRow[];
-
-    return rows.map(rowToPairedDevice);
+    return Object.values(this.data.paired_devices)
+      .filter((device) => !device.revoked)
+      .sort((a, b) => b.lastSeen.localeCompare(a.lastSeen));
   }
 
   updateLastSeen(deviceId: string): void {
-    this.db
-      .prepare('UPDATE paired_devices SET last_seen = ? WHERE device_id = ?')
-      .run(new Date().toISOString(), deviceId);
+    if (this.data.paired_devices[deviceId]) {
+      this.data.paired_devices[deviceId].lastSeen = new Date().toISOString();
+      this.save();
+    }
   }
 
   revokeDevice(deviceId: string): boolean {
-    const result = this.db
-      .prepare('UPDATE paired_devices SET revoked = 1 WHERE device_id = ?')
-      .run(deviceId);
-    return result.changes > 0;
+    if (this.data.paired_devices[deviceId]) {
+      this.data.paired_devices[deviceId].revoked = true;
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   revokeDeviceByName(deviceName: string): PairedDevice | null {
-    const device = this.db
-      .prepare(
-        'SELECT * FROM paired_devices WHERE device_name = ? AND revoked = 0',
-      )
-      .get(deviceName) as PairedDeviceRow | undefined;
+    const device = Object.values(this.data.paired_devices).find(
+      (d) => d.deviceName === deviceName && !d.revoked
+    );
 
-    if (!device) return null;
-
-    this.db
-      .prepare('UPDATE paired_devices SET revoked = 1 WHERE device_id = ?')
-      .run(device.device_id);
-
-    return rowToPairedDevice({ ...device, revoked: 1 });
+    if (device) {
+      device.revoked = true;
+      this.save();
+      return device;
+    }
+    return null;
   }
 
   revokeAllDevices(): number {
-    const result = this.db
-      .prepare('UPDATE paired_devices SET revoked = 1 WHERE revoked = 0')
-      .run();
-    return result.changes;
+    let changes = 0;
+    for (const deviceId of Object.keys(this.data.paired_devices)) {
+      if (!this.data.paired_devices[deviceId].revoked) {
+        this.data.paired_devices[deviceId].revoked = true;
+        changes++;
+      }
+    }
+
+    if (changes > 0) {
+      this.save();
+    }
+    return changes;
   }
 
   removeDevice(deviceId: string): boolean {
-    const result = this.db
-      .prepare('DELETE FROM paired_devices WHERE device_id = ?')
-      .run(deviceId);
-    return result.changes > 0;
+    if (this.data.paired_devices[deviceId]) {
+      delete this.data.paired_devices[deviceId];
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   deviceCount(): { total: number; active: number; revoked: number } {
-    const total = (
-      this.db
-        .prepare('SELECT COUNT(*) as count FROM paired_devices')
-        .get() as { count: number }
-    ).count;
-    const active = (
-      this.db
-        .prepare(
-          'SELECT COUNT(*) as count FROM paired_devices WHERE revoked = 0',
-        )
-        .get() as { count: number }
-    ).count;
+    let total = 0;
+    let active = 0;
+    
+    for (const device of Object.values(this.data.paired_devices)) {
+      total++;
+      if (!device.revoked) {
+        active++;
+      }
+    }
+    
     return { total, active, revoked: total - active };
   }
 
   close(): void {
-    this.db.close();
+    // No-op for JSON store
   }
-}
-
-// --- Internal row types (SQLite returns integers for booleans) ---
-
-interface PairingTokenRow {
-  token: string;
-  created_at: string;
-  expires_at: string;
-  used: number;
-  used_by_device: string | null;
-}
-
-interface PairedDeviceRow {
-  device_id: string;
-  device_name: string;
-  paired_at: string;
-  last_seen: string;
-  revoked: number;
-}
-
-function rowToPairingToken(row: PairingTokenRow): PairingToken {
-  return {
-    token: row.token,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-    used: row.used === 1,
-    usedByDevice: row.used_by_device,
-  };
-}
-
-function rowToPairedDevice(row: PairedDeviceRow): PairedDevice {
-  return {
-    deviceId: row.device_id,
-    deviceName: row.device_name,
-    pairedAt: row.paired_at,
-    lastSeen: row.last_seen,
-    revoked: row.revoked === 1,
-  };
 }
