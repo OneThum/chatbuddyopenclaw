@@ -69,36 +69,66 @@ export async function activate(openclawApi?: OpenClawPluginAPI): Promise<PluginH
 
   // ALWAYS register CLI commands so they work even if unconfigured
   if (openclawApi?.registerCommand) {
-    openclawApi.registerCommand('chatbuddy pair', async (args) => {
-      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
-      await pairCommand(ctx, { webOnly: args.includes('--web-only') });
+    openclawApi.registerCommand({
+      name: 'chatbuddy pair',
+      description: 'Pair this OpenClaw server with ChatBuddy',
+      usage: 'openclaw chatbuddy pair [--web-only]',
+      handler: async (args: string[] = []) => {
+        const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+        await pairCommand(ctx, { webOnly: args.includes('--web-only') });
+      }
     });
-    openclawApi.registerCommand('chatbuddy status', async () => {
-      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
-      await statusCommand(ctx);
+    openclawApi.registerCommand({
+      name: 'chatbuddy status',
+      description: 'Show relay connection status and server info',
+      usage: 'openclaw chatbuddy status',
+      handler: async () => {
+        const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+        await statusCommand(ctx);
+      }
     });
-    openclawApi.registerCommand('chatbuddy devices', async () => {
-      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
-      devicesCommand(ctx);
+    openclawApi.registerCommand({
+      name: 'chatbuddy devices',
+      description: 'List paired ChatBuddy devices',
+      usage: 'openclaw chatbuddy devices',
+      handler: async () => {
+        const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+        devicesCommand(ctx);
+      }
     });
-    openclawApi.registerCommand('chatbuddy revoke', async (args) => {
-      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
-      const all = args.includes('--all');
-      const deviceName = all ? undefined : args.filter((a) => !a.startsWith('--'))[0];
-      revokeCommand(ctx, { all, deviceName });
+    openclawApi.registerCommand({
+      name: 'chatbuddy revoke',
+      description: 'Revoke a device access',
+      usage: 'openclaw chatbuddy revoke [--all] [<device name>]',
+      handler: async (args: string[] = []) => {
+        const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+        const all = args.includes('--all');
+        const deviceName = all ? undefined : args.filter((a) => !a.startsWith('--'))[0];
+        revokeCommand(ctx, { all, deviceName });
+      }
     });
-    openclawApi.registerCommand('chatbuddy config', async (args) => {
-      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
-      await configCommand(ctx, {
-        regenerateSecret: args.includes('--regenerate-secret'),
-        setServerName: getArgValue(args, '--server-name'),
-      });
+    openclawApi.registerCommand({
+      name: 'chatbuddy config',
+      description: 'View or edit plugin configuration',
+      usage: 'openclaw chatbuddy config [--regenerate-secret] [--server-name <name>]',
+      handler: async (args: string[] = []) => {
+        const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+        await configCommand(ctx, {
+          regenerateSecret: args.includes('--regenerate-secret'),
+          setServerName: getArgValue(args, '--server-name'),
+        });
+      }
     });
-    openclawApi.registerCommand('chatbuddy relay reconnect', async () => {
-      const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
-      ctx.connector.disconnect('manual_reconnect');
-      ctx.connector.connect();
-      console.log('Relay reconnection initiated.');
+    openclawApi.registerCommand({
+      name: 'chatbuddy relay reconnect',
+      description: 'Force a reconnection to the ChatBuddy relay',
+      usage: 'openclaw chatbuddy relay reconnect',
+      handler: async () => {
+        const ctx = await ensureContext(dataDir, openclawConfigPath, openclawApi);
+        ctx.connector.disconnect('manual_reconnect');
+        ctx.connector.connect();
+        console.log('Relay reconnection initiated.');
+      }
     });
   }
 
@@ -267,7 +297,12 @@ export interface PluginHandle {
 export interface OpenClawPluginAPI {
   getPluginDataDir?: () => string;
   getConfigPath?: () => string;
-  registerCommand?: (name: string, handler: (args: string[]) => void | Promise<void>) => void;
+  registerCommand?: (cmd: {
+    name: string;
+    description: string;
+    usage?: string;
+    handler: (args?: string[]) => void | Promise<void>;
+  }) => void;
   registerRoute?: (
     method: string,
     path: string,
