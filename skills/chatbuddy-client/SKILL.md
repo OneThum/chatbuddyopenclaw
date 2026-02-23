@@ -34,7 +34,7 @@ This skill contains no executable code. The runtime component is the ChatBuddy O
 From your OpenClaw server:
 
 ```bash
-openclaw plugin install chatbuddy
+openclaw plugin install @onethum/openclaw-plugin-chatbuddy
 ```
 
 This will:
@@ -105,6 +105,8 @@ If relay disconnected:
 openclaw chatbuddy reconnect
 ```
 
+
+
 If gateway offline:
 
 - Ensure OpenClaw is running locally
@@ -145,8 +147,8 @@ Device not appearing?
 ## How to Audit This Skill
 
 1. This skill contains documentation only — no scripts, no binaries
-2. The runtime plugin source is at https://github.com/chatbuddy/openclaw-plugin
-3. Pin plugin versions: `openclaw plugin install chatbuddy@1.0.0`
+2. The runtime plugin source is at https://github.com/OneThum/chatbuddyopenclaw
+3. Pin plugin versions: `openclaw plugin install @onethum/openclaw-plugin-chatbuddy@1.0.10`
 4. Verify installed files: `ls ~/.openclaw/plugins/chatbuddy/`
 
 ---
@@ -154,4 +156,4 @@ Device not appearing?
 ## About ChatBuddy
 
 Homepage: https://chatbuddyai.app/openclaw  
-Source Code: https://github.com/chatbuddy/openclaw-plugin
+Source Code: https://github.com/OneThum/chatbuddyopenclaw

@@ -18,7 +18,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/OneThum/chatbuddyopenclaw.git"
+    "url": "git+https://github.com/OneThum/chatbuddyopenclaw.git"
   },
   "homepage": "https://chatbuddyai.app/openclaw",
   "engines": {
