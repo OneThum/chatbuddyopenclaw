@@ -23,7 +23,7 @@ iPhone ◄──SSE──── ChatBuddy Relay ◄──WebSocket── Your Op
 ### 1. Install the plugin
 
 ```bash
-openclaw plugin install chatbuddy
+openclaw plugin install @onethum/openclaw-plugin-chatbuddy
 ```
 
 The installer automatically:

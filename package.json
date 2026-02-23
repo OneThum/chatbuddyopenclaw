@@ -1,5 +1,5 @@
 {
-  "name": "openclaw-plugin-chatbuddy",
+  "name": "@onethum/openclaw-plugin-chatbuddy",
   "version": "1.0.10",
   "description": "Connect ChatBuddy iOS to your OpenClaw gateway — no VPN or port forwarding needed",
   "main": "dist/index.js",
@@ -28,6 +28,9 @@
     "extensions": [
       "./dist/index.js"
     ]
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "tsc --outDir dist",
