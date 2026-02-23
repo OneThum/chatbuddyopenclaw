@@ -6,7 +6,24 @@
 
 import { type PluginContext } from '../index';
 
-export async function statusCommand(ctx: PluginContext): Promise<void> {
+export interface StatusCommandOptions {
+  live?: boolean;
+  liveTimeoutMs?: number;
+}
+
+export async function statusCommand(
+  ctx: PluginContext,
+  options: StatusCommandOptions = {},
+): Promise<void> {
+  const live = !!options.live;
+  const liveTimeoutMs = options.liveTimeoutMs && options.liveTimeoutMs > 0
+    ? options.liveTimeoutMs
+    : 5000;
+
+  if (live) {
+    await waitForRelayProbe(ctx, liveTimeoutMs);
+  }
+
   const state = ctx.connector.connectionState;
   const sessionId = ctx.connector.currentSessionId;
   const uptimeMs = ctx.connector.uptime;
@@ -53,6 +70,42 @@ Plugin Data:     ${ctx.dataDir}
 `.trim();
 
   console.log(output);
+}
+
+export async function waitForRelayProbe(ctx: PluginContext, timeoutMs: number): Promise<void> {
+  if (ctx.connector.connectionState === 'connected') return;
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      ctx.connector.off('connected', onConnected);
+      ctx.connector.off('auth_failed', onAuthFailed);
+      ctx.connector.off('disconnected', onDisconnected);
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+
+    const onConnected = () => finish();
+    const onAuthFailed = () => finish();
+    const onDisconnected = () => {
+      if (ctx.connector.connectionState === 'disconnected') {
+        finish();
+      }
+    };
+
+    const timer = setTimeout(finish, timeoutMs);
+
+    ctx.connector.once('connected', onConnected);
+    ctx.connector.once('auth_failed', onAuthFailed);
+    ctx.connector.on('disconnected', onDisconnected);
+  });
 }
 
 function formatState(state: string): string {

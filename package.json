@@ -1,6 +1,6 @@
 {
   "name": "openclaw-plugin-chatbuddy",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "Connect ChatBuddy iOS to your OpenClaw gateway — no VPN or port forwarding needed",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -52,7 +52,10 @@
     "@types/qrcode": "^1.5.0",
     "@types/qrcode-terminal": "^0.12.0",
     "@types/ws": "^8.5.0",
+    "@typescript-eslint/eslint-plugin": "^8.56.0",
+    "@typescript-eslint/parser": "^8.56.0",
     "eslint": "^9.0.0",
+    "globals": "^17.3.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
   }

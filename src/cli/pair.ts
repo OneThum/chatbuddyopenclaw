@@ -12,6 +12,7 @@ import { RELAY_ENDPOINTS } from '../relay/protocol';
 
 const PAIRING_BASE_URL = 'https://chatbuddyai.app';
 const TOKEN_TTL_MINUTES = 10;
+const WAIT_FOR_CONNECT_TIMEOUT_MS = 8000;
 
 export interface PairCommandOptions {
   webOnly?: boolean;
@@ -21,10 +22,11 @@ export async function pairCommand(
   ctx: PluginContext,
   options: PairCommandOptions = {},
 ): Promise<void> {
-  if (ctx.connector.connectionState !== 'connected') {
+  const connected = await waitForRelayConnection(ctx, WAIT_FOR_CONNECT_TIMEOUT_MS);
+  if (!connected) {
     console.error(
       'Error: Not connected to the ChatBuddy relay.\n' +
-        'Run \'openclaw chatbuddy relay reconnect\' or check your internet connection.',
+        'Run \'openclaw chatbuddy reconnect\' or check your internet connection.',
     );
     process.exitCode = 1;
     return;
@@ -85,4 +87,44 @@ async function registerPairingWithRelay(
   const data = (await response.json()) as { pairingUrl?: string };
 
   return data.pairingUrl || buildPairingUrl(PAIRING_BASE_URL, token);
+}
+
+export async function waitForRelayConnection(ctx: PluginContext, timeoutMs: number): Promise<boolean> {
+  if (ctx.connector.connectionState === 'connected') {
+    return true;
+  }
+
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timeout);
+      ctx.connector.off('connected', onConnected);
+      ctx.connector.off('auth_failed', onAuthFailed);
+      ctx.connector.off('disconnected', onDisconnected);
+    };
+
+    const finish = (connected: boolean) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(connected);
+    };
+
+    const onConnected = () => finish(true);
+    const onAuthFailed = () => finish(false);
+    const onDisconnected = () => {
+      if (ctx.connector.connectionState === 'disconnected') {
+        finish(false);
+      }
+    };
+
+    const timeout = setTimeout(() => {
+      finish(ctx.connector.connectionState === 'connected');
+    }, timeoutMs);
+
+    ctx.connector.once('connected', onConnected);
+    ctx.connector.once('auth_failed', onAuthFailed);
+    ctx.connector.on('disconnected', onDisconnected);
+  });
 }

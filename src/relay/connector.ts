@@ -29,6 +29,7 @@ export type ConnectionState = 'disconnected' | 'connecting' | 'authenticating' |
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const HEARTBEAT_TIMEOUT_MS = 10_000;
+const REPLACED_RECONNECT_DELAY_FLOOR_MS = 5000;
 
 export class RelayConnector extends EventEmitter {
   private ws: WebSocket | null = null;
@@ -40,6 +41,7 @@ export class RelayConnector extends EventEmitter {
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private shuttingDown = false;
+  private suppressCloseEvent = false;
   private connectedSince: Date | null = null;
   private reconnectionCount = 0;
 
@@ -78,10 +80,18 @@ export class RelayConnector extends EventEmitter {
     this.shuttingDown = true;
     this.clearTimers();
 
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      const frame: DisconnectFrame = { type: 'disconnect', reason };
-      this.ws.send(serializeFrame(frame));
-      this.ws.close(1000, reason);
+    if (this.ws) {
+      this.suppressCloseEvent = true;
+      if (this.ws.readyState === WebSocket.OPEN) {
+        const frame: DisconnectFrame = { type: 'disconnect', reason };
+        this.ws.send(serializeFrame(frame));
+        this.ws.close(1000, reason);
+      } else if (
+        this.ws.readyState === WebSocket.CONNECTING ||
+        this.ws.readyState === WebSocket.CLOSING
+      ) {
+        this.ws.terminate();
+      }
     }
 
     this.ws = null;
@@ -131,7 +141,7 @@ export class RelayConnector extends EventEmitter {
     if (this.ws) {
       try {
         this.ws.terminate();
-      } catch (err) {
+      } catch {
         // ignore
       }
     }
@@ -218,23 +228,32 @@ export class RelayConnector extends EventEmitter {
   }
 
   private onDisconnected(code: number, reason: string): void {
+    if (this.suppressCloseEvent) {
+      this.suppressCloseEvent = false;
+      return;
+    }
+
+    const closeReason = reason || `close_${code}`;
     this.clearTimers();
     this.state = 'disconnected';
     this.sessionId = null;
     this.connectedSince = null;
     this.ws = null;
-    this.emit('disconnected', reason);
+    this.emit('disconnected', closeReason);
 
     if (!this.shuttingDown && this.reconnect.canRetry) {
-      this.scheduleReconnect();
+      const minimumDelay = isReplacementSession(code, closeReason)
+        ? REPLACED_RECONNECT_DELAY_FLOOR_MS
+        : 0;
+      this.scheduleReconnect(minimumDelay);
     }
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(minimumDelay = 0): void {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
     }
-    const delay = this.reconnect.nextDelay();
+    const delay = Math.max(this.reconnect.nextDelay(), minimumDelay);
     this.emit('reconnecting', delay, this.reconnect.attempts);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectionCount++;
@@ -275,4 +294,8 @@ export class RelayConnector extends EventEmitter {
       this.reconnectTimer = null;
     }
   }
+}
+
+export function isReplacementSession(code: number, reason: string): boolean {
+  return code === 4004 || reason.toLowerCase().includes('replaced');
 }

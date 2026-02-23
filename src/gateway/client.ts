@@ -162,6 +162,14 @@ async function* parseSSEStream(
       // Yield the raw SSE line (including "data: " prefix) for relay passthrough
       if (trimmed.startsWith('data: ')) {
         yield trimmed + '\n\n';
+
+        // Protocol-level completion: if the LLM has emitted a terminal
+        // finish_reason, stop iterating immediately so chat_done is sent
+        // without waiting for [DONE] or HTTP stream close — many local
+        // gateways leave the connection open after the last chunk.
+        if (hasTerminalFinishReason(trimmed)) {
+          return;
+        }
       }
     }
   }
@@ -172,6 +180,24 @@ async function* parseSSEStream(
       yield trimmed + '\n\n';
     }
   }
+}
+
+/**
+ * Checks whether an SSE data line contains a terminal finish_reason
+ * (e.g. "stop", "length") indicating the LLM has completed generation.
+ */
+function hasTerminalFinishReason(sseLine: string): boolean {
+  try {
+    const json = JSON.parse(sseLine.slice('data: '.length));
+    const choices = json?.choices;
+    if (Array.isArray(choices) && choices.length > 0) {
+      const reason = choices[0]?.finish_reason;
+      return reason != null && reason !== '' && reason !== 'null';
+    }
+  } catch {
+    // Not valid JSON — not a terminal chunk
+  }
+  return false;
 }
 
 function readFullBody(response: http.IncomingMessage): Promise<string> {
