@@ -98,7 +98,7 @@ Plugin data is stored at `~/.openclaw/plugins/chatbuddy/`:
 |---|---|
 | `config.json` | Plugin settings (server name, port, version) |
 | `relay-credentials.json` | Server ID and relay secret (chmod 600) |
-| `chatbuddy.db` | SQLite database of paired devices and pairing tokens |
+| `store.json` | Paired devices and pairing tokens |
 
 ## License
 

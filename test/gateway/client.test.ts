@@ -28,10 +28,13 @@ function makeClient(port: number, authToken = 'test_token'): GatewayClient {
 }
 
 describe('GatewayClient', () => {
-  let server: http.Server;
+  let server: http.Server | undefined;
 
   afterEach(async () => {
-    if (server) await closeServer(server);
+    if (server) {
+      await closeServer(server);
+      server = undefined;
+    }
   });
 
   // ─── healthCheck() ───────────────────────────────────────────────────────
@@ -59,7 +62,13 @@ describe('GatewayClient', () => {
     });
 
     it('returns reachable:false when the server is not running', async () => {
-      const client = makeClient(19876);
+      // Bind to an ephemeral port then close it immediately to get a guaranteed ECONNREFUSED
+      const { server: closedServer, port: closedPort } = await createServer((_req, res) =>
+        res.end(),
+      );
+      await closeServer(closedServer);
+
+      const client = makeClient(closedPort);
       const result = await client.healthCheck();
       expect(result.reachable).toBe(false);
     });

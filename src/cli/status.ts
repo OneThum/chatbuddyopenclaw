@@ -108,6 +108,9 @@ export async function waitForRelayProbe(ctx: PluginContext, timeoutMs: number): 
   });
 }
 
+/** @internal — exported for unit testing only, not part of the public API */
+export const __test = { formatState, formatUptime };
+
 function formatState(state: string): string {
   switch (state) {
     case 'connected':

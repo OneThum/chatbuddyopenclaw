@@ -1,0 +1,15 @@
+# Build output
+dist/
+
+# Dependencies
+node_modules/
+
+# npm pack artifacts
+*.tgz
+
+# macOS
+.DS_Store
+
+# Test output
+test-results.xml
+coverage/

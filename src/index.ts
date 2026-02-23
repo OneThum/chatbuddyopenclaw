@@ -497,6 +497,7 @@ function detectServiceKind(openclawApi?: OpenClawPluginAPI): string | null {
   return null;
 }
 
+/** @internal — exported for unit testing only, not part of the public API */
 export const __test = {
   parseLiveTimeout,
   isGatewayRuntime,
