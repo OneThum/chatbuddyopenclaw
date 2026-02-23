@@ -148,6 +148,16 @@ export async function activate(openclawApi?: OpenClawPluginAPI): Promise<PluginH
 
   return {
     context: _ctx as PluginContext,
+    dispose: () => {
+      if (_cleanupInterval) clearInterval(_cleanupInterval);
+      if (_ctx) {
+        _ctx.connector.disconnect('shutdown');
+        _ctx.store.close();
+      }
+      if (openclawApi?.log) {
+         openclawApi.log('info', 'ChatBuddy plugin shut down');
+      }
+    },
     shutdown: () => {
       if (_cleanupInterval) clearInterval(_cleanupInterval);
       if (_ctx) {
@@ -293,7 +303,8 @@ function startContext(ctx: PluginContext, openclawApi?: OpenClawPluginAPI) {
 
 export interface PluginHandle {
   context: PluginContext;
-  shutdown: () => void;
+  dispose?: () => void;
+  shutdown?: () => void;
 }
 
 // --- OpenClaw Plugin API interface (expected from OpenClaw) ---

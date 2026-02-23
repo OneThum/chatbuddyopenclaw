@@ -69,6 +69,7 @@ export class RelayConnector extends EventEmitter {
 
   connect(): void {
     if (this.state !== 'disconnected') return;
+    if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) return;
     this.shuttingDown = false;
     this.doConnect();
   }
@@ -218,6 +219,9 @@ export class RelayConnector extends EventEmitter {
   }
 
   private scheduleReconnect(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+    }
     const delay = this.reconnect.nextDelay();
     this.emit('reconnecting', delay, this.reconnect.attempts);
     this.reconnectTimer = setTimeout(() => {
@@ -227,6 +231,9 @@ export class RelayConnector extends EventEmitter {
   }
 
   private startHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+    }
     this.heartbeatTimer = setInterval(() => {
       if (this.ws?.readyState === WebSocket.OPEN) {
         this.ws.ping();
