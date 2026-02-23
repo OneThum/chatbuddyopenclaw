@@ -121,9 +121,20 @@ export class RelayConnector extends EventEmitter {
   }
 
   private doConnect(): void {
+    if (this.shuttingDown) return;
+    
     const endpoint = this.credentials.relayEndpoint || RELAY_ENDPOINTS.ws;
     this.state = 'connecting';
     this.emit('connecting');
+
+    // Clean up any old socket before creating a new one
+    if (this.ws) {
+      try {
+        this.ws.terminate();
+      } catch (err) {
+        // ignore
+      }
+    }
 
     this.ws = new WebSocket(endpoint);
 
@@ -211,6 +222,7 @@ export class RelayConnector extends EventEmitter {
     this.state = 'disconnected';
     this.sessionId = null;
     this.connectedSince = null;
+    this.ws = null;
     this.emit('disconnected', reason);
 
     if (!this.shuttingDown && this.reconnect.canRetry) {
