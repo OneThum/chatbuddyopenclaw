@@ -51,7 +51,7 @@ This will:
 Run:
 
 ```bash
-openclaw chatbuddy-pair
+openclaw chatbuddy pair
 ```
 
 Scan the QR code using ChatBuddy.
@@ -85,8 +85,8 @@ Responses stream directly from your self-hosted OpenClaw instance.
 To revoke a device:
 
 ```bash
-openclaw chatbuddy-devices
-openclaw chatbuddy-revoke "<device name>"
+openclaw chatbuddy devices
+openclaw chatbuddy revoke "<device name>"
 ```
 
 ---
@@ -96,13 +96,13 @@ openclaw chatbuddy-revoke "<device name>"
 Check status:
 
 ```bash
-openclaw chatbuddy-status
+openclaw chatbuddy status
 ```
 
 If relay disconnected:
 
 ```bash
-openclaw chatbuddy-reconnect
+openclaw chatbuddy reconnect
 ```
 
 If gateway offline:
@@ -117,7 +117,7 @@ If gateway offline:
 Regenerate relay secret (forces re-pair):
 
 ```bash
-openclaw chatbuddy-config --regenerate-secret
+openclaw chatbuddy config --regenerate-secret
 ```
 
 ---
