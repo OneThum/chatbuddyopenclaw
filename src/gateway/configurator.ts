@@ -86,7 +86,7 @@ export class GatewayConfigurator {
     const port = config.gateway.http.port || DEFAULT_GATEWAY_PORT;
 
     if (changes.length > 0) {
-      this.writeConfig(config);
+      this.writeConfig(config.gateway);
     }
 
     return {
@@ -119,16 +119,18 @@ export class GatewayConfigurator {
     return JSON.parse(raw) as OpenClawConfig;
   }
 
-  private writeConfig(config: OpenClawConfig): void {
+  private writeConfig(gatewayUpdates: any): void {
     const dir = path.dirname(this.configPath);
     fs.mkdirSync(dir, { recursive: true });
     
-    // We explicitly do NOT touch plugins.entries to avoid bricking OpenClaw config
-    // if the plugin is deleted from disk without being cleanly uninstalled.
-    if (config.plugins?.entries) {
-      delete config.plugins.entries['openclaw-plugin-chatbuddy'];
-    }
+    // Read fresh from disk right before writing
+    const diskConfig = this.readConfig();
     
-    fs.writeFileSync(this.configPath, JSON.stringify(config, null, 2), 'utf-8');
+    // Merge ONLY our gateway edits. We do NOT copy or touch plugins.entries
+    diskConfig.gateway = gatewayUpdates;
+
+    const tmpPath = `${this.configPath}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(diskConfig, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, this.configPath);
   }
 }
